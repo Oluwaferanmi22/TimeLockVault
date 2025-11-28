@@ -6,16 +6,18 @@ describe("ERC20 Token", function () {
   const initialSupply = ethers.utils.parseEther("1000000");
   const tokenName = "TestToken";
   const tokenSymbol = "TT";
+  const decimals = 18;
+  const zeroAddress = "0x0000000000000000000000000000000000000000";
 
   beforeEach(async function () {
     [owner, addr1, addr2] = await ethers.getSigners();
     Token = await ethers.getContractFactory("ERC20");
-    token = await Token.deploy(tokenName, tokenSymbol, 18, initialSupply);
+    token = await Token.deploy(tokenName, tokenSymbol, decimals, initialSupply);
     await token.deployed();
   });
 
   describe("Deployment", function () {
-    it("Should set the right owner", async function () {
+    it("Should set the right owner balance", async function () {
       expect(await token.balanceOf(owner.address)).to.equal(initialSupply);
     });
 
@@ -23,18 +25,31 @@ describe("ERC20 Token", function () {
       const ownerBalance = await token.balanceOf(owner.address);
       expect(await token.totalSupply()).to.equal(ownerBalance);
     });
+
+    it("Should set the correct token name and symbol", async function () {
+      expect(await token.name()).to.equal(tokenName);
+      expect(await token.symbol()).to.equal(tokenSymbol);
+      expect(await token.decimals()).to.equal(decimals);
+    });
   });
 
   describe("Transactions", function () {
+    const transferAmount = ethers.utils.parseEther("100");
+    
     it("Should transfer tokens between accounts", async function () {
-      const transferAmount = ethers.utils.parseEther("100");
-      
       // Transfer tokens from owner to addr1
-      await token.transfer(addr1.address, transferAmount);
+      await expect(token.transfer(addr1.address, transferAmount))
+        .to.emit(token, 'Transfer')
+        .withArgs(owner.address, addr1.address, transferAmount);
+      
       expect(await token.balanceOf(addr1.address)).to.equal(transferAmount);
+      expect(await token.balanceOf(owner.address)).to.equal(initialSupply.sub(transferAmount));
 
       // Transfer tokens from addr1 to addr2
-      await token.connect(addr1).transfer(addr2.address, transferAmount);
+      await expect(token.connect(addr1).transfer(addr2.address, transferAmount))
+        .to.emit(token, 'Transfer')
+        .withArgs(addr1.address, addr2.address, transferAmount);
+      
       expect(await token.balanceOf(addr1.address)).to.equal(0);
       expect(await token.balanceOf(addr2.address)).to.equal(transferAmount);
     });
@@ -42,7 +57,12 @@ describe("ERC20 Token", function () {
     it("Should fail if sender doesn't have enough tokens", async function () {
       const initialOwnerBalance = await token.balanceOf(owner.address);
 
-      // Try to send more than the owner has
+      // Try to send from zero address (should fail)
+      await expect(
+        token.transfer(zeroAddress, 1)
+      ).to.be.revertedWith("ERC20: transfer to the zero address");
+
+      // Try to send more than the owner has (from addr1 which has 0 balance)
       await expect(
         token.connect(addr1).transfer(owner.address, 1)
       ).to.be.revertedWith("ERC20: transfer amount exceeds balance");
